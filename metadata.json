@@ -1,0 +1,10 @@
+{
+  "name": "Gestão de Manutenção Urbana",
+  "description": "Sistema web responsivo e mobile-first para controle de ordens de serviço de infraestrutura urbana, com modo administrativo, visão de equipe de campo, importação inteligente de planilhas Excel e geração de roteiros.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

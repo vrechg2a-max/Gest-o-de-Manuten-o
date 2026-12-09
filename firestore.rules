@@ -1,0 +1,102 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && userDocExists()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.perfil == 'admin';
+    }
+
+    function isValidCategoria(cat) {
+      return cat in [
+        'Podas e Limpeza',
+        'Meio-Fio',
+        'Tubulação',
+        'Hidro Jato',
+        'Boca de Lobo',
+        'Tapa-Buraco',
+        'Outros'
+      ];
+    }
+
+    function isValidStatus(status) {
+      return status in ['Pendente', 'Em Execução', 'Concluído'];
+    }
+
+    function isValidDemanda(data) {
+      return data.keys().hasAll([
+          'memorando',
+          'dataPedido',
+          'rua',
+          'bairro',
+          'categoria',
+          'problema',
+          'status',
+          'observacoes'
+        ])
+        && data.memorando is string && data.memorando.size() <= 80
+        && data.dataPedido is string && data.dataPedido.size() == 10
+        && data.rua is string && data.rua.size() >= 1 && data.rua.size() <= 200
+        && data.bairro is string && data.bairro.size() >= 1 && data.bairro.size() <= 120
+        && isValidCategoria(data.categoria)
+        && data.problema is string && data.problema.size() >= 1 && data.problema.size() <= 500
+        && isValidStatus(data.status)
+        && data.observacoes is list && data.observacoes.size() <= 100
+        && (!('fotoConclusaoUrl' in data) || data.fotoConclusaoUrl == null || (data.fotoConclusaoUrl is string && data.fotoConclusaoUrl.size() <= 350000))
+        && (!('dataConclusao' in data) || data.dataConclusao == null || data.dataConclusao is string)
+        && (!('concluidoPor' in data) || data.concluidoPor == null || data.concluidoPor is string);
+    }
+
+    // Colecao de perfis de usuarios
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      // Novo usuario cria o proprio perfil; primeiro admin ou promocoes exigem cuidado em producao
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.perfil in ['admin', 'campo'];
+      // Apenas administradores alteram perfis de terceiros; usuario pode atualizar nome/foto mantendo seu perfil
+      allow update: if isAdmin()
+        || (isOwner(userId) && request.resource.data.perfil == resource.data.perfil);
+      allow delete: if isAdmin();
+    }
+
+    // Colecao unificada de demandas urbanas
+    match /demandas/{demandaId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdmin() && isValidDemanda(request.resource.data);
+      // Administradores editam tudo; Equipe de Campo pode atualizar status, observacoes e dados de conclusao
+      allow update: if isAuthenticated()
+        && isValidDemanda(request.resource.data)
+        && (
+          isAdmin()
+          || (
+            request.resource.data.memorando == resource.data.memorando
+            && request.resource.data.dataPedido == resource.data.dataPedido
+            && request.resource.data.rua == resource.data.rua
+            && request.resource.data.bairro == resource.data.bairro
+            && request.resource.data.categoria == resource.data.categoria
+            && request.resource.data.problema == resource.data.problema
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Bloqueia qualquer outra colecao por padrao
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
